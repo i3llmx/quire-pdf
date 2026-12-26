@@ -43,12 +43,13 @@ Name: "{autodesktop}\Quire PDF"; Filename: "{app}\quire.exe"; Tasks: desktop
 [Registry]
 ; The document type
 Root: HKA; Subkey: "Software\Classes\QuirePDF.Document"; ValueType: string; ValueData: "PDF document"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\QuirePDF.Document\DefaultIcon"; ValueType: string; ValueData: "{app}\quire.exe,0"
+Root: HKA; Subkey: "Software\Classes\QuirePDF.Document\DefaultIcon"; ValueType: string; ValueData: "{app}\quire.exe,-2"
 Root: HKA; Subkey: "Software\Classes\QuirePDF.Document\shell\open\command"; ValueType: string; ValueData: """{app}\quire.exe"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "QuirePDF.Document"; ValueData: ""; Flags: uninsdeletevalue
 ; "Open with" entry
 Root: HKA; Subkey: "Software\Classes\Applications\quire.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "Quire PDF"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Applications\quire.exe\shell\open\command"; ValueType: string; ValueData: """{app}\quire.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\Applications\quire.exe\DefaultIcon"; ValueType: string; ValueData: "{app}\quire.exe,-2"
 Root: HKA; Subkey: "Software\Classes\Applications\quire.exe\SupportedTypes"; ValueType: string; ValueName: ".pdf"; ValueData: ""
 ; Listing in Settings > Default apps
 Root: HKA; Subkey: "Software\Quire PDF"; Flags: uninsdeletekey
