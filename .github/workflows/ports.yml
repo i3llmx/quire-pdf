@@ -1,6 +1,6 @@
 name: mac and android
 on:
-  push: { branches: [mobile-mac] }
+  push: { branches: [main, mobile-mac] }
   workflow_dispatch:
 jobs:
   mac:
@@ -27,8 +27,23 @@ jobs:
         with: { gradle-version: "8.11.1" }
       - run: cargo install cargo-ndk --locked
       - run: ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME bash android/build-native.sh
-      - run: gradle -p android assembleRelease --console=plain
-      - run: ls -la android/app/build/outputs/apk/release
+      - name: Build the signed APK
+        # The key exists only as encrypted secrets, and only this step can see it.
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          QUIRE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          [ -n "$KEY" ] && [ -n "$QUIRE_KEYSTORE_PASSWORD" ] || { echo "::error::The signing secrets are missing"; exit 1; }
+          export QUIRE_KEYSTORE="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$QUIRE_KEYSTORE"' EXIT
+          printf %s "$KEY" | base64 -d > "$QUIRE_KEYSTORE"
+          gradle -p android assembleRelease --console=plain --no-daemon --no-configuration-cache
+      - name: Check who signed it
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | tee signer.txt
+          if grep -qi "Android Debug" signer.txt; then echo "::error::Signed with the debug key"; exit 1; fi
+          grep -q "CN=Quire PDF" signer.txt
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: android/app/build/outputs/apk/release/*.apk }
       - name: Allow the emulator to use KVM

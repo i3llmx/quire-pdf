@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.i3llmx.quire"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     // The release key is never in the repository; without it the build falls back to the debug key.
     val store = System.getenv("QUIRE_KEYSTORE")

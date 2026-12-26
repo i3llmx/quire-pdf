@@ -1,6 +1,6 @@
 [package]
 name = "quire-mobile"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 description = "The Quire engine behind a small JSON interface, for the Android app"
