@@ -1,0 +1,19 @@
+name: build
+on: [push, pull_request]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: choco install innosetup --no-progress -y
+      - name: Build and package
+        shell: pwsh
+        run: ./build.ps1 -Iscc "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+      - name: Test
+        shell: pwsh
+        run: |
+          $env:QUIRE_PDFIUM = "$pwd\vendor\pdfium\bin\pdfium.dll"
+          cargo test --locked
+      - uses: actions/upload-artifact@v4
+        with: { name: QuirePDF-Setup, path: dist/QuirePDF-Setup.exe }
