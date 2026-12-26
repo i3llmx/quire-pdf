@@ -38,7 +38,7 @@ tools 90 10; tap Pages; sleep 3; tap "Page 2"; tap Rotate; shot 17-pages 3; tap 
 tap More; shot 18-menu 1; adb shell input keyevent BACK
 adb shell cmd uimode night yes; shot 19-dark 4; adb shell cmd uimode night no; sleep 3
 tap Save; shot 20-saving 4; tap Save || tap SAVE; shot 21-saved 5
-adb shell ls -la /sdcard/Download /sdcard/Documents; for f in $(adb shell ls /sdcard/Download | tr -d '\r' | grep pdf | tr ' ' '?'); do adb pull "/sdcard/Download/$f" shots/ ; done
+adb pull "/sdcard/Download/sample (1).pdf" shots/saved.pdf && head -c 5 shots/saved.pdf
 adb shell am start -W -n $p/.HomeActivity; shot 22-recent 3
 # a form, filled in by touch
 adb push tests/fixtures/form.pdf /sdcard/Download/form.pdf; adb shell content call --uri content://media/external/file --method scan_volume --arg external_primary >/dev/null; sleep 3
