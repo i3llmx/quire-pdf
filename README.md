@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" width="96" alt="">
+
 # Quire PDF
 
 A fast PDF viewer and editor for Windows. Free and open source, with no account, no ads and no
