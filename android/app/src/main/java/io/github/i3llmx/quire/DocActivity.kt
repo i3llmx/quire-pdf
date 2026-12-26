@@ -78,12 +78,13 @@ class DocActivity : AppCompatActivity(), PageView.Host {
         stamp = b?.getLong("stamp") ?: System.currentTimeMillis()
         name = b?.getString("name") ?: name
         uri = b?.getString("uri")?.let(Uri::parse)
+        Engine.kept.remove(stamp)?.let { d -> opened(d, b?.getBoolean("unsaved") == true); view.post { b?.getInt("page")?.let { view.goTo(it) } }; return }
         val left = File(Files.recovery(this), "$stamp-$name")
         // Android closed us in the background with unsaved work: carry on from the copy.
         if (b != null && left.exists()) return begin({ left.readBytes() }, "", unsaved = true)
         start(intent)
     }
-    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putLong("stamp", stamp); o.putString("name", name); o.putString("uri", uri?.toString()) }
+    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putLong("stamp", stamp); o.putString("name", name); o.putString("uri", uri?.toString()); o.putBoolean("unsaved", recoveredUnsaved); o.putInt("page", view.page) }
     @Suppress("DEPRECATION")
     private fun start(i: Intent) {
         val rec = i.getStringExtra("recovery"); val imgs = i.getStringArrayExtra("images")
@@ -125,7 +126,11 @@ class DocActivity : AppCompatActivity(), PageView.Host {
         val state = "${i.undo}/${i.redo}/${i.pages}"
         if (dirty() && !isFinishing && backedUp != state) { backedUp = state; Engine.run({ f.writeBytes(d.export("pdf")) }) }
     }
-    override fun onDestroy() { super.onDestroy(); if (isFinishing) File(Files.recovery(this), "$stamp-$name").delete(); doc?.let { d -> Engine.run({ Native.close(d.id) }) }; doc = null }
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isChangingConfigurations) { doc?.let { Engine.kept[stamp] = it }; return }
+        if (isFinishing) File(Files.recovery(this), "$stamp-$name").delete(); doc?.let { d -> Engine.run({ Native.close(d.id) }) }; doc = null
+    }
     private fun dirty() = info?.modified == true || recoveredUnsaved || (uri == null && info != null)
 
     // ---- layout ----

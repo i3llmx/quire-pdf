@@ -2,7 +2,7 @@
 
 # Quire PDF
 
-A fast PDF viewer and editor for Windows. Free and open source, with no account, no ads and no
+A fast PDF viewer and editor for Windows, macOS and Android. Free and open source, with no account, no ads and no
 tracking. It has no network code at all: your documents stay on your computer.
 
 ## What it does
@@ -23,14 +23,25 @@ tracking. It has no network code at all: your documents stay on your computer.
 - Existing right-to-left text (Arabic, Hebrew) can be moved, deleted or commented on, but editing it in place is unreliable. Adding new right-to-left text works.
 - Text inside grouped objects can't be edited in place, only moved or deleted with its group.
 - Word export keeps text, basic styling and pictures, not exact page layout. Tables become paragraphs.
+- On macOS, printing uses the system print panel and typed signatures use a Mac font.
+- The Android app covers the everyday tools. It has no text recognition, stamps, shapes, form designer or crop yet.
 - No document comparison, form scripts, audio, video or 3D.
 
 ## Install
 
-Download `QuirePDF-Setup.exe` from the [latest release](https://github.com/i3llmx/quire-pdf/releases/latest) and run it. It installs for your user only, without administrator rights. To make it your
-default, choose that option on the last page, then click **Set default** in the Windows Settings page it opens.
+Get the file for your device from the [latest release](https://github.com/i3llmx/quire-pdf/releases/latest). None of them are signed
+with a paid developer certificate, so each system asks you to confirm the first time.
 
-The installer isn't code-signed, so Windows SmartScreen may warn about it. Choose **More info › Run anyway**, or build it yourself.
+**Windows 10 and 11:** run `QuirePDF-Setup.exe`. It installs for your user only, without administrator rights. If SmartScreen
+warns, choose **More info › Run anyway**. To make it your default, choose that option on the last page, then click **Set default** in the
+Windows Settings page it opens.
+
+**macOS 12 or newer (Apple silicon and Intel):** open `QuirePDF.dmg` and drag Quire PDF to Applications. The first time you open it,
+macOS says it can't check the app: go to **System Settings › Privacy & Security** and click **Open Anyway**. To make it your default,
+use **File › Make Quire the default PDF app**.
+
+**Android 8 or newer:** open `QuirePDF.apk` on the phone and allow installing from that app when asked. To make it your default, open any PDF
+and choose Quire, then **Always**. The app has no internet permission.
 
 ## Build it yourself
 
@@ -43,6 +54,11 @@ That downloads the matching PDFium build and puts the app in `dist\app`. With
 
     $env:QUIRE_PDFIUM = "$pwd\vendor\pdfium\bin\pdfium.dll"; cargo test
 
+**macOS:** `bash packaging/mac.sh` on a Mac makes `dist/QuirePDF.dmg`.
+
+**Android:** `bash android/build-native.sh`, then `gradle -p android assembleRelease`. This needs the Android SDK and NDK, Java 17 and
+[cargo-ndk](https://github.com/bbqsrc/cargo-ndk).
+
 ## How it's put together
 
 | File | Role |
@@ -51,7 +67,9 @@ That downloads the matching PDFium build and puts the app in `dist\app`. With
 | `src/textedit.rs`, `src/edit.rs` | Paragraph editing; comments, pages, images, forms, redaction |
 | `src/structure.rs` | Passwords, properties, bookmarks, new fields, compression |
 | `src/view.rs`, `src/panels.rs`, `src/dialogs.rs`, `src/app.rs` | The interface (egui) |
-| `src/fonts.rs`, `src/ocr.rs`, `src/print.rs`, `src/shell.rs` | Windows fonts, OCR, printing, integration |
+| `src/fonts.rs`, `src/ocr/`, `src/print/`, `src/shell/` | Installed fonts, OCR, printing and integration, per system |
+| `mobile/` | The same engine behind a small JSON interface |
+| `android/` | The Android app (Kotlin) |
 
 The interface never calls PDFium. It sends jobs to the engine thread and keeps painting, which is why scrolling stays smooth.
 

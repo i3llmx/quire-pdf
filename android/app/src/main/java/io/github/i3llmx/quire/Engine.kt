@@ -14,6 +14,8 @@ object Engine {
     private val thread = Executors.newSingleThreadExecutor { r -> Thread(null, r, "pdf-engine", 16L shl 20) }
     val ui = Handler(Looper.getMainLooper())
     private var started = false
+    /** Documents handed from a screen to its replacement when the system redraws it (dark mode, font size…). */
+    val kept = HashMap<Long, Doc>()
 
     fun <T> run(work: () -> T, then: (Result<T>) -> Unit = {}) = thread.execute {
         val r = runCatching {

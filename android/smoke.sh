@@ -22,18 +22,29 @@ adb shell content call --uri content://media/external/file --method scan_volume 
 id=$(adb shell content query --uri content://media/external/file --projection _id --where "\"_display_name='sample.pdf'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1)
 adb shell am start -W -a android.intent.action.VIEW -t application/pdf -d content://media/external/file/$id --grant-read-uri-permission $p/.DocActivity; shot 02-open 6
 size=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); W=${size%x*}; H=${size#*x}
-adb shell input swipe $((W/2)) $((H*30/100)) $((W/2)) $((H*30/100)) 900; shot 03-select 2
+at() { echo "$((W*$1/100)) $((H*$2/100))"; }
+adb shell input swipe $(at 50 19) $(at 50 19) 900; shot 03-select 2
 tap Highlight; shot 04-marked 2
-tap Draw; adb shell input swipe $((W*20/100)) $((H*62/100)) $((W*75/100)) $((H*68/100)) 600; shot 05-draw 3
-tap "Add text"; adb shell input tap $((W*20/100)) $((H*72/100)); sleep 2; adb shell input text "Hello%sfrom%sAndroid"; shot 06-typing 1; tap Add; shot 07-text 3
-tap Edit; adb shell input tap $((W*30/100)) $((H*31/100)); shot 08-edit 3; tap "Edit text"; shot 09-edit-text 2; adb shell input keyevent BACK; adb shell input keyevent BACK; sleep 1
-tap Sign; sleep 1; shot 10-sign 1; adb shell input swipe $((W*30/100)) $((H*48/100)) $((W*70/100)) $((H*52/100)) 500; tap Use; sleep 1; adb shell input tap $((W*50/100)) $((H*60/100)); shot 11-signed 3
-tap Search; adb shell input text budget; adb shell input keyevent ENTER; shot 12-search 4; tap "Close search"
-adb shell input swipe $((W/2)) $((H*88/100)) $((W/10)) $((H*88/100)) 300; tap Pages; shot 13-pages 4; tap Close
-tap More; shot 14-menu 1; adb shell input keyevent BACK
-adb shell input swipe $((W/2)) $((H*70/100)) $((W/2)) $((H*20/100)) 150; shot 15-scrolled 3
-adb shell cmd uimode night yes; shot 16-dark 3
-tap Back; shot 17-leave 2
+tap Draw; adb shell input swipe $(at 20 58) $(at 75 64) 600; shot 05-draw 3
+tap "Add text"; adb shell input tap $(at 20 50); sleep 2; adb shell input text "Hello%sfrom%sAndroid"; shot 06-typing 1; tap Add; shot 07-text 3
+tools() { adb shell input swipe $(at $1 94) $(at $2 94) 400; sleep 1; }
+tools 90 10; tap Edit; adb shell input tap $(at 40 19); shot 08-edit 3; tap "Edit text"; shot 09-edit-text 2
+adb shell input keyevent KEYCODE_MOVE_HOME; adb shell input text "Yes.%s"; tap Save; shot 10-edited 3
+tools 10 90; tap Sign; shot 11-sign 2; adb shell input swipe $(at 30 45) $(at 50 52) 300; adb shell input swipe $(at 50 52) $(at 70 44) 300; tap Use; sleep 1; adb shell input tap $(at 60 56); shot 12-signed 3
+adb shell input swipe $(at 60 56) $(at 40 50) 600; shot 13-moved 3
+tap Search; adb shell input text budget; adb shell input keyevent ENTER; shot 14-search 4; tap "Close search"
+tools 90 10; tap Redact; adb shell input swipe $(at 10 23) $(at 50 24) 500; shot 15-redact 1; tap "Remove 1 area"; sleep 1; tap Remove; shot 16-redacted 4
+tools 90 10; tap Pages; sleep 3; tap "Page 2"; tap Rotate; shot 17-pages 3; tap Close
+tap More; shot 18-menu 1; adb shell input keyevent BACK
+adb shell cmd uimode night yes; shot 19-dark 4; adb shell cmd uimode night no; sleep 3
+tap Save; shot 20-saving 4; tap Save || tap SAVE; shot 21-saved 5
+adb shell ls -la /sdcard/Download /sdcard/Documents; for f in $(adb shell ls /sdcard/Download | tr -d '\r' | grep pdf | tr ' ' '?'); do adb pull "/sdcard/Download/$f" shots/ ; done
+adb shell am start -W -n $p/.HomeActivity; shot 22-recent 3
+# a form, filled in by touch
+adb push tests/fixtures/form.pdf /sdcard/Download/form.pdf; adb shell content call --uri content://media/external/file --method scan_volume --arg external_primary >/dev/null; sleep 3
+id=$(adb shell content query --uri content://media/external/file --projection _id --where "\"_display_name='form.pdf'\"" | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -1)
+adb shell am start -W -a android.intent.action.VIEW -t application/pdf -d content://media/external/file/$id --grant-read-uri-permission $p/.DocActivity; shot 23-form 4
+adb shell input tap $(at 40 17); sleep 2; adb shell input text Amira; tap Done; sleep 2; adb shell input tap $(at 19 21); sleep 2; adb shell input tap $(at 40 24); shot 24-choice 2; tap Paris; shot 25-filled 3
 adb logcat -d -b crash > shots/crash.txt; adb logcat -d | grep -iE "quire|AndroidRuntime|DEBUG  " | tail -200 > shots/log.txt
 adb shell pidof $p || { echo "THE APP IS NOT RUNNING"; cat shots/crash.txt; exit 1; }
 ! grep -q "$p" shots/crash.txt

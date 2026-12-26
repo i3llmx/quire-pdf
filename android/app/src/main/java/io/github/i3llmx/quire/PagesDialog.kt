@@ -74,6 +74,7 @@ class PagesDialog(private val a: DocActivity) : Dialog(a, com.google.android.mat
             addView(tools, LinearLayout.LayoutParams(MATCH, WRAP))
         })
         window?.setLayout(MATCH, MATCH)
+        window?.let { w -> w.statusBarColor = a.col(R.color.bg); w.navigationBarColor = a.col(R.color.bg); androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).apply { isAppearanceLightStatusBars = a.resources.getBoolean(R.bool.light); isAppearanceLightNavigationBars = a.resources.getBoolean(R.bool.light) } }
         head()
     }
 }

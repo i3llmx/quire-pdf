@@ -197,10 +197,11 @@ class PageView(context: Context) : View(context) {
         }
         override fun onScaleEnd(d: ScaleGestureDetector) { if (zoom < 1f) { zoom = 1f; clamp(); settled(); invalidate() } }
     }).apply { isQuickScaleEnabled = false }
+    private var downTool = Tool.READ // a tool can finish and switch back before a tap is confirmed
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(e: MotionEvent): Boolean { scroller.forceFinished(true); return true }
-        override fun onSingleTapConfirmed(e: MotionEvent): Boolean { if (tool == Tool.READ || tool == Tool.EDIT) tap(e); return true }
-        override fun onSingleTapUp(e: MotionEvent): Boolean { if (tool != Tool.READ && tool != Tool.EDIT) tap(e); return true }
+        override fun onDown(e: MotionEvent): Boolean { downTool = tool; scroller.forceFinished(true); return true }
+        override fun onSingleTapConfirmed(e: MotionEvent): Boolean { if (downTool == Tool.READ || downTool == Tool.EDIT) tap(e); return true }
+        override fun onSingleTapUp(e: MotionEvent): Boolean { if (downTool != Tool.READ && downTool != Tool.EDIT) tap(e); return true }
         override fun onLongPress(e: MotionEvent) { if (tool == Tool.READ && !multi) locate(e.x, e.y)?.let { (p, x, y) -> performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); host.longPressed(p, x, y) } }
         override fun onScroll(a: MotionEvent?, b: MotionEvent, dx: Float, dy: Float): Boolean { if (grab != 0 || dragPick != 0 || (busy() && !multi)) return false; sx += dx; sy += dy; clamp(); settled(); invalidate(); return true }
         override fun onFling(a: MotionEvent?, b: MotionEvent, vx: Float, vy: Float): Boolean {
