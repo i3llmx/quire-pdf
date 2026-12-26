@@ -1,42 +1,23 @@
 //! Windows integration: registry reads, one running instance, opening links and default-app settings.
 use windows::Win32::Foundation::*;
-use windows::Win32::System::Registry::*;
-use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+use windows::core::{HSTRING, PCWSTR};
 
-pub const APP: &str = "Quire PDF";
+use super::APP;
+use crate::fonts::reg_values;
 pub const PROGID: &str = "QuirePDF.Document";
 
-pub fn reg_values(root: HKEY, path: &str) -> Vec<(String, String)> {
-    let mut out = vec![];
-    unsafe {
-        let mut k = HKEY::default();
-        if RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_READ, &mut k) != ERROR_SUCCESS { return out; }
-        for i in 0.. {
-            let (mut name, mut data) = ([0u16; 512], [0u16; 1024]);
-            let (mut nl, mut dl, mut ty) = (512u32, 2048u32, 0u32);
-            let r = RegEnumValueW(k, i, Some(PWSTR(name.as_mut_ptr())), &mut nl, None, Some(&mut ty), Some(data.as_mut_ptr() as *mut u8), Some(&mut dl));
-            if r == ERROR_NO_MORE_ITEMS { break; }
-            if r != ERROR_SUCCESS || ty != 1 { if i > 20000 { break; } continue; }
-            out.push((String::from_utf16_lossy(&name[..nl as usize]), String::from_utf16_lossy(&data[..dl as usize / 2]).trim_end_matches('\0').to_string()));
-        }
-        let _ = RegCloseKey(k);
-    }
-    out
-}
 pub fn is_default() -> bool {
     reg_values(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice").iter().any(|(n, v)| n == "ProgId" && v == PROGID)
 }
 pub fn is_registered() -> bool {
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|r| reg_values(*r, r"Software\RegisteredApplications").iter().any(|(n, _)| n == APP))
 }
-fn launch(target: &str) {
+pub(super) fn launch(target: &str) {
     use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     unsafe { ShellExecuteW(None, &HSTRING::from("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
 }
 pub fn open_default_settings() { launch(&format!("ms-settings:defaultapps?registeredAppUser={}", APP.replace(' ', "%20"))); }
-/// Only web and mail links are followed; a PDF must never be able to start a program.
-pub fn safe_link(uri: &str) -> bool { let l = uri.trim().to_ascii_lowercase(); ["https://", "http://", "mailto:"].iter().any(|p| l.starts_with(p)) }
-pub fn open_link(uri: &str) -> bool { let ok = safe_link(uri); if ok { launch(uri.trim()); } ok }
 pub fn show_in_folder(p: &std::path::Path) {
     use std::os::windows::process::CommandExt;
     let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn();
@@ -78,3 +59,6 @@ pub fn listen(on_files: impl Fn(Vec<String>) + Send + 'static) {
         }
     });
 }
+/// Closing the window already asks about unsaved work, so Windows needs nothing extra.
+pub fn set_unsaved(_: bool) {}
+pub fn on_quit(_: impl Fn() + Send + 'static) {}

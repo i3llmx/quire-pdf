@@ -53,6 +53,8 @@ function New-Icon([string]$kind, [int]$n) {
 }
 $png = [Drawing.Imaging.ImageFormat]::Png
 (New-Icon 'app' 256).Save("$PSScriptRoot\icon.png", $png)
+(New-Icon 'app' 1024).Save("$PSScriptRoot\icon-1024.png", $png)       # macOS builds its own icon files from these
+(New-Icon 'document' 1024).Save("$PSScriptRoot\document-1024.png", $png)
 function Save-Ico([string]$kind, [string]$file) {
     $sizes = 16, 20, 24, 32, 40, 48, 64, 256
     $images = New-Object System.Collections.ArrayList

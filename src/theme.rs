@@ -12,14 +12,13 @@ pub fn install(ctx: &Context) {
     let mut f = FontDefinitions::default();
     f.font_data.insert("icons".into(), std::sync::Arc::new(FontData::from_static(include_bytes!("../assets/lucide.ttf"))));
     f.families.insert(FontFamily::Name("icons".into()), vec!["icons".into()]);
+    // The system's own interface font, regular and bold.
     let win = std::env::var("WINDIR").unwrap_or("C:\\Windows".into());
-    if let Ok(b) = std::fs::read(format!("{win}\\Fonts\\segoeui.ttf")) {
-        f.font_data.insert("ui".into(), std::sync::Arc::new(FontData::from_owned(b)));
-        f.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "ui".into());
-    }
-    let bold = std::fs::read(format!("{win}\\Fonts\\seguisb.ttf")).ok();
+    let (reg, bold) = if cfg!(windows) { ((format!("{win}\\Fonts\\segoeui.ttf"), 0), (format!("{win}\\Fonts\\seguisb.ttf"), 0)) } else { (("/System/Library/Fonts/HelveticaNeue.ttc".into(), 0), ("/System/Library/Fonts/HelveticaNeue.ttc".into(), 1)) };
+    let read = |(p, i): (String, u32)| std::fs::read(p).ok().map(|b| { let mut d = FontData::from_owned(b); d.index = i; std::sync::Arc::new(d) });
+    if let Some(d) = read(reg) { f.font_data.insert("ui".into(), d); f.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "ui".into()); }
     let mut fam = f.families[&FontFamily::Proportional].clone();
-    if let Some(b) = bold { f.font_data.insert("uib".into(), std::sync::Arc::new(FontData::from_owned(b))); fam.insert(0, "uib".into()); }
+    if let Some(d) = read(bold) { f.font_data.insert("uib".into(), d); fam.insert(0, "uib".into()); }
     f.families.insert(FontFamily::Name("bold".into()), fam);
     ctx.set_fonts(f);
 }
@@ -48,6 +47,8 @@ pub fn apply(ctx: &Context, dark: bool) {
         }
     });
 }
+/// Shortcut names as the keyboard in front of the user shows them.
+pub fn keys(s: &str) -> std::borrow::Cow<'_, str> { if cfg!(target_os = "macos") { s.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+Y", "⇧⌘Z").replace("Ctrl+Tab", "⌃Tab").replace("Ctrl+", "⌘").replace("Ctrl ", "⌘ ").replace("Alt+", "⌥").replace("Delete", "⌫").into() } else { s.into() } }
 pub fn icon(s: &str, size: f32) -> RichText { RichText::new(s).font(FontId::new(size, FontFamily::Name("icons".into()))) }
 pub fn bold(s: impl Into<String>, size: f32) -> RichText { RichText::new(s).font(FontId::new(size, FontFamily::Name("bold".into()))) }
 
@@ -58,7 +59,7 @@ pub fn tool(ui: &mut Ui, ico: &str, label: &str, on: bool, enabled: bool, tip: &
     let g = (!label.is_empty()).then(|| ui.painter().layout_no_wrap(label.into(), f, p.text));
     let w = if let Some(g) = &g { 32. + g.size().x + 9. } else { 32. };
     let (r, resp) = ui.allocate_exact_size(vec2(w, 30.), if enabled { Sense::click() } else { Sense::hover() });
-    let resp = resp.on_hover_text(tip);
+    let resp = resp.on_hover_text(keys(tip).into_owned());
     let info = if label.is_empty() { tip } else { label };
     resp.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, info));
     let fg = if !enabled { p.dim.gamma_multiply(0.5) } else if on { p.accent } else { p.text };

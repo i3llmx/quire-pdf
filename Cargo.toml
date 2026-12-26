@@ -1,3 +1,6 @@
+[workspace]
+members = ["mobile"]
+
 [package]
 name = "quire"
 version = "0.1.2"
@@ -5,23 +8,45 @@ edition = "2024"
 license = "MIT"
 description = "A fast, free, open-source PDF viewer and editor for Windows"
 
+[features]
+default = ["desktop"]
+desktop = ["dep:eframe", "dep:rfd", "dep:raw-window-handle"]
+
+[[bin]]
+name = "quire"
+path = "src/main.rs"
+required-features = ["desktop"]
+
 [dependencies]
 crossbeam-channel = "0.5.17"
-eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+ecolor = "0.38.1"
+eframe = { version = "0.38.1", optional = true, default-features = false, features = ["glow", "default_fonts", "accesskit"] }
 getrandom = "0.4.4"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "webp", "tiff", "gif"] }
 libloading = "0.9.1"
 lopdf = "0.48.0"
-raw-window-handle = "0.6.2"
-rfd = "0.18.0"
+raw-window-handle = { version = "0.6.2", optional = true }
+rfd = { version = "0.18.0", optional = true }
 rustybuzz = "0.20.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 ttf-parser = "0.25.1"
 unicode-bidi = "0.3.18"
 unicode-normalization = "0.1.26"
-windows = { version = "0.101.0", features = ["Media_Ocr", "Graphics_Imaging", "Storage_Streams", "Globalization", "Foundation", "Foundation_Collections", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Pipes", "Win32_System_IO", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_Com", "Security_Cryptography", "Win32_System_SystemInformation"] }
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101.0", features = ["Media_Ocr", "Graphics_Imaging", "Storage_Streams", "Globalization", "Foundation", "Foundation_Collections", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Pipes", "Win32_System_IO", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_Com", "Security_Cryptography", "Win32_System_SystemInformation"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+objc2-pdf-kit = "0.3"
+objc2-vision = "0.3"
+pollster = "1"
 
 [build-dependencies]
 winresource = "0.1.34"

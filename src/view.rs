@@ -337,15 +337,8 @@ fn begin_text(t: &mut Tab, i: usize, g: &Geom, p: P) {
     t.sel = t.page_data(i).and_then(|d| caret_in(&d, g, p)).map(|c| Sel { a: (i, c), b: (i, c) });
 }
 fn word_at(t: &mut Tab, d: &PageData, i: usize, c: usize, line: bool) {
-    let stop = |c: char| if line { matches!(c, '\r' | '\n') } else { !(c.is_alphanumeric() || matches!(c, '\'' | '’' | '_')) };
-    let n = d.chars.len();
-    if n == 0 { return; }
-    let c = c.min(n - 1);
-    let c = if c > 0 && stop(d.chars[c].c) { c - 1 } else { c };
-    let (mut a, mut b) = (c, c);
-    while a > 0 && !stop(d.chars[a - 1].c) { a -= 1; }
-    while b < n && !stop(d.chars[b].c) { b += 1; }
-    if b > a { t.sel = Some(Sel { a: (i, a), b: (i, b) }); }
+    let r = if line { crate::select::run_range(d, c, |c| matches!(c, '\r' | '\n')) } else { crate::select::word_range(d, c) };
+    if let Some((a, b)) = r { t.sel = Some(Sel { a: (i, a), b: (i, b) }); }
 }
 fn thumb_under(t: &Tab, i: usize, r: Rect, p: &Painter) {
     if let Some(Tex { tex: Some(x), want }) = t.thumbs.get(&i) { if want.turn == t.turn { p.image(x.id(), r, Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)), Color32::WHITE); } }

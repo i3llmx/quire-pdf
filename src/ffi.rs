@@ -4,6 +4,8 @@ use std::ffi::{c_char, c_int, c_void};
 use std::sync::OnceLock;
 
 pub type H = *mut c_void;
+/// C's `unsigned long`: 32 bits on Windows and 32-bit ARM, 64 bits on macOS and 64-bit Android.
+pub type UL = std::ffi::c_ulong;
 pub const NULL: H = std::ptr::null_mut();
 
 #[repr(C)] #[derive(Clone, Copy, Default, Debug)]
@@ -18,9 +20,9 @@ pub struct PointF { pub x: f32, pub y: f32 }
 pub struct Quad { pub x1: f32, pub y1: f32, pub x2: f32, pub y2: f32, pub x3: f32, pub y3: f32, pub x4: f32, pub y4: f32 }
 
 #[repr(C)]
-pub struct FileWrite { pub version: c_int, pub write: unsafe extern "C" fn(*mut FileWrite, *const c_void, u32) -> c_int, pub out: Vec<u8> }
+pub struct FileWrite { pub version: c_int, pub write: unsafe extern "C" fn(*mut FileWrite, *const c_void, UL) -> c_int, pub out: Vec<u8> }
 #[repr(C)]
-pub struct FileAccess { pub len: u32, pub get: unsafe extern "C" fn(*mut c_void, u32, *mut u8, u32) -> c_int, pub param: *mut c_void }
+pub struct FileAccess { pub len: UL, pub get: unsafe extern "C" fn(*mut c_void, UL, *mut u8, UL) -> c_int, pub param: *mut c_void }
 #[repr(C)]
 pub struct Pause { pub version: c_int, pub need: unsafe extern "C" fn(*mut Pause) -> c_int, pub user: *mut c_void }
 
@@ -42,7 +44,7 @@ pub struct FormInfo {
     pub cur_page: Option<unsafe extern "C" fn(*mut FormInfo, H) -> H>,
     pub rotation: Option<unsafe extern "C" fn(*mut FormInfo, H) -> c_int>,
     pub named: Option<unsafe extern "C" fn(*mut FormInfo, *const c_char)>,
-    pub focus: Option<unsafe extern "C" fn(*mut FormInfo, *const u16, u32, c_int)>,
+    pub focus: Option<unsafe extern "C" fn(*mut FormInfo, *const u16, UL, c_int)>,
     pub uri: Option<unsafe extern "C" fn(*mut FormInfo, *const c_char)>,
     pub goto: Option<unsafe extern "C" fn(*mut FormInfo, c_int, c_int, *mut f32, c_int)>,
     pub js: H,
@@ -73,16 +75,15 @@ api! {
     fn FPDF_LoadMemDocument64(data: *const u8, size: usize, pw: *const c_char) -> H;
     fn FPDF_CreateNewDocument() -> H;
     fn FPDF_CloseDocument(d: H);
-    fn FPDF_GetLastError() -> u32;
+    fn FPDF_GetLastError() -> UL;
     fn FPDF_GetFileVersion(d: H, v: *mut c_int) -> c_int;
-    fn FPDF_GetDocPermissions(d: H) -> u32;
+    fn FPDF_GetDocPermissions(d: H) -> UL;
     fn FPDF_GetSecurityHandlerRevision(d: H) -> c_int;
     fn FPDF_GetPageCount(d: H) -> c_int;
     fn FPDF_LoadPage(d: H, i: c_int) -> H;
     fn FPDF_ClosePage(p: H);
     fn FPDF_GetPageBoundingBox(p: H, r: *mut RectF) -> c_int;
     fn FPDF_GetPageSizeByIndexF(d: H, i: c_int, s: *mut SizeF) -> c_int;
-    fn FPDF_RenderPage(dc: H, p: H, x: c_int, y: c_int, w: c_int, h: c_int, rot: c_int, flags: c_int) -> c_int;
     fn FPDF_RenderPageBitmap(b: H, p: H, x: c_int, y: c_int, w: c_int, h: c_int, rot: c_int, flags: c_int);
     fn FPDF_RenderPageBitmap_Start(b: H, p: H, x: c_int, y: c_int, w: c_int, h: c_int, rot: c_int, flags: c_int, pause: *mut Pause) -> c_int;
     fn FPDF_RenderPage_Continue(p: H, pause: *mut Pause) -> c_int;
@@ -94,15 +95,15 @@ api! {
     fn FPDFBitmap_GetHeight(b: H) -> c_int;
     fn FPDFBitmap_GetStride(b: H) -> c_int;
     fn FPDFBitmap_Destroy(b: H);
-    fn FPDF_SaveAsCopy(d: H, w: *mut FileWrite, flags: u32) -> c_int;
-    fn FPDF_ImportPagesByIndex(dst: H, src: H, idx: *const c_int, n: u32, at: c_int) -> c_int;
+    fn FPDF_SaveAsCopy(d: H, w: *mut FileWrite, flags: UL) -> c_int;
+    fn FPDF_ImportPagesByIndex(dst: H, src: H, idx: *const c_int, n: UL, at: c_int) -> c_int;
     fn FPDF_CopyViewerPreferences(dst: H, src: H) -> c_int;
-    fn FPDF_GetMetaText(d: H, tag: *const c_char, buf: H, len: u32) -> u32;
+    fn FPDF_GetMetaText(d: H, tag: *const c_char, buf: H, len: UL) -> UL;
     fn FPDF_GetSignatureCount(d: H) -> c_int;
 
     fn FPDFPage_New(d: H, i: c_int, w: f64, h: f64) -> H;
     fn FPDFPage_Delete(d: H, i: c_int);
-    fn FPDF_MovePages(d: H, idx: *const c_int, n: u32, dest: c_int) -> c_int;
+    fn FPDF_MovePages(d: H, idx: *const c_int, n: UL, dest: c_int) -> c_int;
     fn FPDFPage_GetRotation(p: H) -> c_int;
     fn FPDFPage_SetRotation(p: H, r: c_int);
     fn FPDFPage_SetCropBox(p: H, l: f32, b: f32, r: f32, t: f32);
@@ -161,7 +162,7 @@ api! {
     fn FPDFText_GetLooseCharBox(t: H, i: c_int, r: *mut RectF) -> c_int;
     fn FPDFText_GetCharBox(t: H, i: c_int, l: *mut f64, r: *mut f64, b: *mut f64, top: *mut f64) -> c_int;
     fn FPDFText_GetCharOrigin(t: H, i: c_int, x: *mut f64, y: *mut f64) -> c_int;
-    fn FPDFText_FindStart(t: H, s: *const u16, flags: u32, start: c_int) -> H;
+    fn FPDFText_FindStart(t: H, s: *const u16, flags: UL, start: c_int) -> H;
     fn FPDFText_FindNext(h: H) -> c_int;
     fn FPDFText_GetSchResultIndex(h: H) -> c_int;
     fn FPDFText_GetSchCount(h: H) -> c_int;
@@ -175,12 +176,12 @@ api! {
 
     fn FPDFBookmark_GetFirstChild(d: H, b: H) -> H;
     fn FPDFBookmark_GetNextSibling(d: H, b: H) -> H;
-    fn FPDFBookmark_GetTitle(b: H, buf: H, len: u32) -> u32;
+    fn FPDFBookmark_GetTitle(b: H, buf: H, len: UL) -> UL;
     fn FPDFBookmark_GetDest(d: H, b: H) -> H;
     fn FPDFBookmark_GetAction(b: H) -> H;
-    fn FPDFAction_GetType(a: H) -> u32;
+    fn FPDFAction_GetType(a: H) -> UL;
     fn FPDFAction_GetDest(d: H, a: H) -> H;
-    fn FPDFAction_GetURIPath(d: H, a: H, buf: H, len: u32) -> u32;
+    fn FPDFAction_GetURIPath(d: H, a: H, buf: H, len: UL) -> UL;
     fn FPDFDest_GetDestPageIndex(d: H, x: H) -> c_int;
     fn FPDFDest_GetLocationInPage(x: H, hx: *mut c_int, hy: *mut c_int, hz: *mut c_int, a: *mut f32, b: *mut f32, z: *mut f32) -> c_int;
     fn FPDFLink_GetDest(d: H, l: H) -> H;
@@ -195,8 +196,8 @@ api! {
     fn FPDFPage_RemoveAnnot(p: H, i: c_int) -> c_int;
     fn FPDFAnnot_GetSubtype(a: H) -> c_int;
     fn FPDFAnnot_AddInkStroke(a: H, p: *const PointF, n: usize) -> c_int;
-    fn FPDFAnnot_GetInkListCount(a: H) -> u32;
-    fn FPDFAnnot_GetInkListPath(a: H, i: u32, b: *mut PointF, n: u32) -> u32;
+    fn FPDFAnnot_GetInkListCount(a: H) -> UL;
+    fn FPDFAnnot_GetInkListPath(a: H, i: UL, b: *mut PointF, n: UL) -> UL;
     fn FPDFAnnot_AppendObject(a: H, o: H) -> c_int;
     fn FPDFAnnot_SetColor(a: H, ty: c_int, r: u32, g: u32, b: u32, al: u32) -> c_int;
     fn FPDFAnnot_GetColor(a: H, ty: c_int, r: *mut u32, g: *mut u32, b: *mut u32, al: *mut u32) -> c_int;
@@ -209,17 +210,17 @@ api! {
     fn FPDFAnnot_GetBorder(a: H, h: *mut f32, v: *mut f32, w: *mut f32) -> c_int;
     fn FPDFAnnot_HasKey(a: H, k: *const c_char) -> c_int;
     fn FPDFAnnot_SetStringValue(a: H, k: *const c_char, v: *const u16) -> c_int;
-    fn FPDFAnnot_GetStringValue(a: H, k: *const c_char, b: *mut u16, n: u32) -> u32;
+    fn FPDFAnnot_GetStringValue(a: H, k: *const c_char, b: *mut u16, n: UL) -> UL;
     fn FPDFAnnot_SetAP(a: H, mode: c_int, v: *const u16) -> c_int;
     fn FPDFAnnot_GetFlags(a: H) -> c_int;
     fn FPDFAnnot_SetFlags(a: H, f: c_int) -> c_int;
     fn FPDFAnnot_SetURI(a: H, u: *const c_char) -> c_int;
     fn FPDFAnnot_GetFormFieldFlags(f: H, a: H) -> c_int;
-    fn FPDFAnnot_GetFormFieldName(f: H, a: H, b: *mut u16, n: u32) -> u32;
+    fn FPDFAnnot_GetFormFieldName(f: H, a: H, b: *mut u16, n: UL) -> UL;
     fn FPDFAnnot_GetFormFieldType(f: H, a: H) -> c_int;
-    fn FPDFAnnot_GetFormFieldValue(f: H, a: H, b: *mut u16, n: u32) -> u32;
+    fn FPDFAnnot_GetFormFieldValue(f: H, a: H, b: *mut u16, n: UL) -> UL;
     fn FPDFAnnot_GetOptionCount(f: H, a: H) -> c_int;
-    fn FPDFAnnot_GetOptionLabel(f: H, a: H, i: c_int, b: *mut u16, n: u32) -> u32;
+    fn FPDFAnnot_GetOptionLabel(f: H, a: H, i: c_int, b: *mut u16, n: UL) -> UL;
     fn FPDFAnnot_IsChecked(f: H, a: H) -> c_int;
 
     fn FPDFDOC_InitFormFillEnvironment(d: H, i: *mut FormInfo) -> H;
@@ -234,14 +235,14 @@ api! {
     fn FORM_ReplaceSelection(f: H, p: H, s: *const u16);
     fn FORM_SetIndexSelected(f: H, p: H, i: c_int, sel: c_int) -> c_int;
     fn FORM_ForceToKillFocus(f: H) -> c_int;
-    fn FPDF_SetFormFieldHighlightColor(f: H, ty: c_int, c: u32);
+    fn FPDF_SetFormFieldHighlightColor(f: H, ty: c_int, c: UL);
     fn FPDF_SetFormFieldHighlightAlpha(f: H, a: u8);
     fn FPDF_FFLDraw(f: H, b: H, p: H, x: c_int, y: c_int, w: c_int, h: c_int, rot: c_int, flags: c_int);
 }
 
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 /// Read a UTF-16LE string from a "(buffer, byte_len) -> needed bytes" style call.
-pub fn read_wide(f: impl Fn(*mut u16, u32) -> u32) -> String {
+pub fn read_wide(f: impl Fn(*mut u16, UL) -> UL) -> String {
     let n = f(std::ptr::null_mut(), 0);
     if n < 4 { return String::new(); }
     let mut b = vec![0u16; n as usize / 2 + 1];

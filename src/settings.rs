@@ -20,11 +20,14 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { author: std::env::var("USERNAME").unwrap_or_default(), dark: false, night: false, flow: Flow::Scroll, ink: [214, 48, 49, 255], hilite: [255, 209, 71, 255], fill: None, width: 1.5,
+        Settings { author: std::env::var("USERNAME").or(std::env::var("USER")).unwrap_or_default(), dark: false, night: false, flow: Flow::Scroll, ink: [214, 48, 49, 255], hilite: [255, 209, 71, 255], fill: None, width: 1.5,
             text: TextSet { family: "Arial".into(), bold: false, italic: false, size: 12., color: [20, 20, 20, 255] }, recent: vec![], sigs: vec![], side: Some(0), side_w: 200., window: None, maximized: false, hide_default_tip: false }
     }
 }
-pub fn dir() -> PathBuf { std::env::var_os("QUIRE_DATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Quire PDF")) }
+pub fn dir() -> PathBuf { std::env::var_os("QUIRE_DATA").map(PathBuf::from).unwrap_or_else(|| {
+    if cfg!(target_os = "macos") { PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Quire PDF") }
+    else { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Quire PDF") }
+}) }
 impl Settings {
     pub fn load() -> Settings { std::fs::read(dir().join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
     pub fn save(&self) {

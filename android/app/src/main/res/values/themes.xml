@@ -1,0 +1,11 @@
+<resources>
+    <color name="icon_bg">#E3F4F5</color>
+    <color name="bg">#FAFBFB</color><color name="canvas">#D6DCDD</color><color name="ink">#1B2628</color><color name="dim">#566669</color><color name="accent">#0B6E78</color><color name="soft">#D3E8EA</color><color name="line">#CDD5D6</color><color name="on_accent">#FFFFFF</color><color name="warn">#B3401F</color>
+    <style name="Theme.Quire" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/accent</item><item name="colorOnPrimary">@color/on_accent</item>
+        <item name="colorPrimaryContainer">@color/soft</item><item name="colorOnPrimaryContainer">@color/ink</item>
+        <item name="colorSecondaryContainer">@color/soft</item><item name="colorOnSecondaryContainer">@color/ink</item>
+        <item name="colorSurface">@color/bg</item><item name="colorOnSurface">@color/ink</item><item name="colorOnSurfaceVariant">@color/dim</item>
+        <item name="android:colorBackground">@color/bg</item><item name="colorOutline">@color/line</item>
+    </style>
+</resources>

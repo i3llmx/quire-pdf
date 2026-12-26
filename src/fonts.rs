@@ -1,4 +1,4 @@
-//! Windows fonts: lookup by family, measuring, fallback for missing glyphs, and shaping.
+//! Installed fonts: lookup by family, measuring, fallback for missing glyphs, and shaping.
 use crate::engine::{Doc, Res};
 use crate::ffi::*;
 use std::collections::HashMap;
@@ -14,12 +14,15 @@ pub struct Loaded { pub key: String, pub data: Vec<u8> }
 
 fn norm(s: &str) -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect() }
 
-static INDEX: LazyLock<Vec<Entry>> = LazyLock::new(|| {
+static INDEX: LazyLock<Vec<Entry>> = LazyLock::new(index);
+
+#[cfg(windows)]
+fn index() -> Vec<Entry> {
     use windows::Win32::System::Registry::*;
     let mut out = vec![];
     let dir = std::env::var("WINDIR").unwrap_or("C:\\Windows".into()) + "\\Fonts\\";
     for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
-        for (name, file) in crate::shell::reg_values(root, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts") {
+        for (name, file) in reg_values(root, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts") {
             let low = file.to_lowercase();
             if !(low.ends_with(".ttf") || low.ends_with(".ttc")) { continue; }
             let path = if file.contains('\\') { file.clone() } else { format!("{dir}{file}") };
@@ -37,7 +40,82 @@ static INDEX: LazyLock<Vec<Entry>> = LazyLock::new(|| {
         }
     }
     out
-});
+}
+#[cfg(windows)]
+pub fn reg_values(root: windows::Win32::System::Registry::HKEY, path: &str) -> Vec<(String, String)> {
+    let mut out = vec![];
+    use windows::{Win32::{Foundation::*, System::Registry::*}, core::{HSTRING, PWSTR}};
+    unsafe {
+        let mut k = HKEY::default();
+        if RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_READ, &mut k) != ERROR_SUCCESS { return out; }
+        for i in 0.. {
+            let (mut name, mut data) = ([0u16; 512], [0u16; 1024]);
+            let (mut nl, mut dl, mut ty) = (512u32, 2048u32, 0u32);
+            let r = RegEnumValueW(k, i, Some(PWSTR(name.as_mut_ptr())), &mut nl, None, Some(&mut ty), Some(data.as_mut_ptr() as *mut u8), Some(&mut dl));
+            if r == ERROR_NO_MORE_ITEMS { break; }
+            if r != ERROR_SUCCESS || ty != 1 { if i > 20000 { break; } continue; }
+            out.push((String::from_utf16_lossy(&name[..nl as usize]), String::from_utf16_lossy(&data[..dl as usize / 2]).trim_end_matches('\0').to_string()));
+        }
+        let _ = RegCloseKey(k);
+    }
+    out
+}
+
+/// Elsewhere, look through the font folders. Only the few tables that name a font are read.
+#[cfg(not(windows))]
+fn index() -> Vec<Entry> {
+    let mut dirs: Vec<std::path::PathBuf> = if cfg!(target_os = "android") { vec!["/system/fonts".into(), "/product/fonts".into()] } else { vec!["/System/Library/Fonts".into(), "/Library/Fonts".into(), "/usr/share/fonts".into()] };
+    if let Some(h) = std::env::var_os("HOME") { dirs.push(std::path::Path::new(&h).join("Library/Fonts")); }
+    let mut out = vec![];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() { dirs.push(p); continue; }
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ttf") || x.eq_ignore_ascii_case("ttc")) { let _ = names(&p, &mut out); }
+        }
+    }
+    out.sort_by(|a: &Entry, b| (a.family.as_str(), a.path.len()).cmp(&(b.family.as_str(), b.path.len())));
+    out
+}
+/// Read family and style for each face in a font file, skipping faces without TrueType outlines.
+#[cfg_attr(windows, allow(dead_code))]
+fn names(p: &std::path::Path, out: &mut Vec<Entry>) -> std::io::Result<()> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(p)?;
+    let mut get = |at: u64, n: usize| -> std::io::Result<Vec<u8>> { let mut b = vec![0; n]; f.seek(SeekFrom::Start(at))?; f.read_exact(&mut b)?; Ok(b) };
+    let u16at = |b: &[u8], o: usize| b.get(o..o + 2).map_or(0, |v| u16::from_be_bytes([v[0], v[1]])) as usize;
+    let u32at = |b: &[u8], o: usize| b.get(o..o + 4).map_or(0, |v| u32::from_be_bytes([v[0], v[1], v[2], v[3]])) as u64;
+    let h = get(0, 12)?;
+    let faces: Vec<u64> = if h.starts_with(b"ttcf") { let n = (u32at(&h, 8) as usize).min(64); let t = get(12, n * 4)?; (0..n).map(|i| u32at(&t, i * 4)).collect() } else { vec![0] };
+    for (idx, at) in faces.into_iter().enumerate() {
+        let n = u16at(&get(at, 12)?, 4).min(128);
+        let t = get(at + 12, n * 16)?;
+        let find = |tag: &[u8]| t.chunks(16).find(|r| r.starts_with(tag)).map(|r| (u32at(r, 8), u32at(r, 12) as usize));
+        let (Some(name), Some(_)) = (find(b"name"), find(b"glyf")) else { continue };
+        let b = get(name.0, name.1.min(1 << 20))?;
+        let store = u16at(&b, 4);
+        // Preferred family (16) over the legacy one (1); English Windows names first, then Macintosh ones.
+        let pick = |ids: &[usize]| ids.iter().find_map(|id| (0..u16at(&b, 2)).map(|i| 6 + 12 * i).filter(|r| u16at(&b, r + 6) == *id).filter_map(|r| {
+            let (plat, lang, len, off) = (u16at(&b, r), u16at(&b, r + 4), u16at(&b, r + 8), u16at(&b, r + 10));
+            let v = b.get(store + off..store + off + len)?;
+            let s = if plat == 1 { v.iter().map(|c| *c as char).collect() } else { char::decode_utf16(v.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]]))).map(|c| c.unwrap_or(' ')).collect::<String>() };
+            Some((if plat == 3 && lang == 0x409 { 0 } else if plat == 1 && lang == 0 { 1 } else { 2 }, s))
+        }).min().map(|x| x.1));
+        let (Some(family), style) = (pick(&[16, 1]), pick(&[17, 2]).unwrap_or_default().to_lowercase()) else { continue };
+        if family.starts_with('.') { continue; }
+        // Weights other than regular and bold ("Light", "Condensed") are separate families to us, as on Windows.
+        let (bold, italic) = (style.split(' ').any(|w| w == "bold"), style.contains("italic") || style.contains("oblique"));
+        let extra: Vec<&str> = style.split(' ').filter(|w| !matches!(*w, "" | "bold" | "italic" | "oblique" | "regular" | "roman" | "book" | "normal" | "plain")).collect();
+        let family = if extra.is_empty() { family } else { format!("{family} {}", extra.iter().map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")) };
+        out.push(Entry { family, bold, italic, path: p.display().to_string(), idx: idx as u32 });
+    }
+    Ok(())
+}
+/// What to use when a common font isn't installed.
+fn stand_in(n: &str) -> &'static str {
+    if cfg!(target_os = "android") { match n { "timesnewroman" | "georgia" | "cambria" => "Noto Serif", "couriernew" | "consolas" => "Droid Sans Mono", "segoescript" => "Dancing Script", _ => "Roboto" } }
+    else { match n { "calibri" | "segoeui" => "Helvetica Neue", "cambria" => "Times New Roman", "consolas" => "Menlo", "segoescript" => "Snell Roundhand", _ => "Arial" } }
+}
 pub fn families() -> Vec<String> {
     let mut v: Vec<String> = INDEX.iter().map(|e| e.family.clone()).collect();
     v.sort_by_key(|s| s.to_lowercase());
@@ -49,7 +127,8 @@ pub fn known(family: &str) -> bool { let n = norm(family); INDEX.iter().any(|e| 
 static CACHE: LazyLock<Mutex<HashMap<String, Option<Arc<Loaded>>>>> = LazyLock::new(Default::default);
 pub fn get(family: &str, bold: bool, italic: bool) -> Option<Arc<Loaded>> {
     let n = norm(family);
-    let e = INDEX.iter().filter(|e| norm(&e.family) == n).min_by_key(|e| (e.bold != bold) as u8 * 2 + (e.italic != italic) as u8)?;
+    let find = |n: &str| INDEX.iter().filter(|e| norm(&e.family) == n).min_by_key(|e| (e.bold != bold) as u8 * 2 + (e.italic != italic) as u8);
+    let e = find(&n).or_else(|| find(&norm(stand_in(&n))))?;
     let key = format!("{}|{}", e.path, e.idx);
     CACHE.lock().unwrap().entry(key.clone()).or_insert_with(|| {
         let raw = std::fs::read(&e.path).ok()?;
@@ -101,6 +180,11 @@ pub fn match_pdf(name: &str, weight: i32, flags: i32, italic: bool) -> (String, 
 pub enum Code { Text(String), Glyphs(Vec<u32>) }
 pub struct Piece { pub font: Arc<Loaded>, pub code: Code, pub x: f32, pub y: f32, pub w: f32 }
 
+#[cfg(target_os = "macos")]
+const FALLBACK: &[&str] = &["Arial", "Arial Unicode MS", "Helvetica Neue", "Geeza Pro", "Apple Symbols", "Menlo", "Kohinoor Devanagari", "Thonburi"];
+#[cfg(target_os = "android")]
+const FALLBACK: &[&str] = &["Roboto", "Noto Naskh Arabic", "Noto Naskh Arabic UI", "Noto Sans Arabic", "Noto Sans Hebrew", "Noto Serif", "Noto Sans Symbols", "Noto Sans Devanagari", "Noto Sans Thai", "Droid Sans Fallback", "Droid Sans Mono"];
+#[cfg(not(any(target_os = "macos", target_os = "android")))]
 const FALLBACK: &[&str] = &["Segoe UI", "Arial", "Segoe UI Symbol", "Segoe UI Historic", "MS Gothic", "Microsoft YaHei", "Malgun Gothic", "Nirmala UI", "Leelawadee UI", "Ebrima", "Gadugi", "Segoe UI Emoji"];
 fn complex(c: char) -> bool { matches!(c as u32, 0x590..=0x8ff | 0x900..=0x109f | 0x1780..=0x17ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff) }
 pub fn is_rtl(s: &str) -> bool { s.chars().find(|c| c.is_alphabetic()).is_some_and(|c| matches!(c as u32, 0x590..=0x8ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff)) }

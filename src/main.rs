@@ -3,6 +3,8 @@ use quire::{app, settings::Settings, shell};
 
 fn main() -> eframe::Result {
     let started = std::time::Instant::now();
+    #[cfg(target_os = "macos")]
+    shell::prepare();
     let files: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with("--")).map(|a| std::path::absolute(&a).map(|p| p.display().to_string()).unwrap_or(a)).collect();
     if shell::hand_off(&if files.is_empty() { vec!["--focus".into()] } else { files.clone() }) { return Ok(()); }
     let boot = app::boot(files);

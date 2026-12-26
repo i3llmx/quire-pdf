@@ -3,6 +3,7 @@ use crate::edit::{Picture, Spec};
 use crate::engine::*;
 use crate::fonts::Style;
 use crate::geom::{P, R};
+pub use crate::select::{caret, line_rects};
 use crate::textedit::{Item, Items};
 use eframe::egui::{Pos2, Rect, TextureHandle, Vec2, pos2, vec2};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -136,34 +137,6 @@ impl Tab {
         let n = d.1.chars.len();
         line_rects(&d.1, if p == a.0 { a.1 } else { 0 }, if p == b.0 { b.1 } else { n })
     }
-}
-/// Merge a run of characters into per-line rectangles.
-pub fn line_rects(d: &PageData, i: usize, j: usize) -> Vec<R> {
-    let n = d.chars.len();
-    let upright = d.geom.rot % 2 == 0;
-    let mut v: Vec<R> = vec![];
-    for c in &d.chars[i.min(n)..j.min(n).max(i.min(n))] {
-        if c.gen_ || matches!(c.c, '\r' | '\n') || (c.r.w() <= 0. && c.r.h() <= 0.) { continue; }
-        if let Some(l) = v.last_mut() {
-            let (o, h, gap) = if upright { (l.t.min(c.r.t) - l.b.max(c.r.b), l.h().min(c.r.h()), (c.r.l - l.r).max(l.l - c.r.r)) } else { (l.r.min(c.r.r) - l.l.max(c.r.l), l.w().min(c.r.w()), (c.r.b - l.t).max(l.b - c.r.t)) };
-            if o > h * 0.5 && gap < 3. * h { *l = l.union(&c.r); continue; }
-        }
-        v.push(c.r);
-    }
-    v
-}
-/// Caret position nearest to a display-space point.
-pub fn caret(d: &PageData, at: P) -> Option<usize> {
-    let mut best = (f32::MAX, 0);
-    for (i, c) in d.chars.iter().enumerate() {
-        if c.gen_ || (c.r.w() <= 0. && c.r.h() <= 0.) { continue; }
-        let (a, b) = (d.geom.to_display((c.r.l, c.r.b)), d.geom.to_display((c.r.r, c.r.t)));
-        let (x0, x1, y0, y1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
-        let (dx, dy) = ((x0 - at.0).max(at.0 - x1).max(0.), (y0 - at.1).max(at.1 - y1).max(0.));
-        let k = dx + dy * 4.;
-        if k < best.0 { best = (k, i + (at.0 > (x0 + x1) / 2.) as usize); }
-    }
-    (best.0 < f32::MAX).then_some(best.1)
 }
 pub fn spec_from(kind: AK, r: R, color: [u8; 4], width: f32, author: &str) -> Spec { let mut s = Spec::new(kind, r); s.color = color; s.width = width; s.author = author.into(); s }
 pub fn p2(p: Pos2) -> P { (p.x, p.y) }

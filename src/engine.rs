@@ -3,7 +3,7 @@
 use crate::ffi::*;
 use crate::geom::{Geom, P, R};
 use crossbeam_channel::{Receiver, Sender, TryRecvError, unbounded};
-use eframe::egui::Color32;
+use ecolor::Color32;
 use std::collections::HashMap;
 use std::ffi::{CString, c_int, c_void};
 use std::sync::{Arc, Mutex};
@@ -82,9 +82,9 @@ unsafe extern "C" fn cb_page(i: *mut FormInfo, _: H, n: c_int) -> H { unsafe { (
 unsafe extern "C" fn cb_cur(_: *mut FormInfo, _: H) -> H { NULL }
 unsafe extern "C" fn cb_rot(_: *mut FormInfo, _: H) -> c_int { 0 }
 unsafe extern "C" fn cb_named(_: *mut FormInfo, _: *const std::ffi::c_char) {}
-unsafe extern "C" fn cb_focus(_: *mut FormInfo, _: *const u16, _: u32, _: c_int) {}
+unsafe extern "C" fn cb_focus(_: *mut FormInfo, _: *const u16, _: UL, _: c_int) {}
 unsafe extern "C" fn cb_goto(_: *mut FormInfo, _: c_int, _: c_int, _: *mut f32, _: c_int) {}
-unsafe extern "C" fn cb_write(w: *mut FileWrite, d: *const c_void, n: u32) -> c_int {
+unsafe extern "C" fn cb_write(w: *mut FileWrite, d: *const c_void, n: UL) -> c_int {
     unsafe { (&mut (*w).out).extend_from_slice(std::slice::from_raw_parts(d as *const u8, n as usize)); }
     1
 }
@@ -219,6 +219,8 @@ impl Doc {
         Ok(())
     }
     pub fn mark_unsaved(&mut self) { self.saved = 0; }
+    /// The front end wrote the bytes somewhere itself.
+    pub fn mark_saved(&mut self) { self.saved = self.ver; }
 
     pub fn geom(&mut self, i: usize) -> Res<Geom> {
         let p = self.page(i)?;
@@ -239,7 +241,7 @@ impl Doc {
         Info {
             sizes, marks: self.marks(NULL, 0, &mut budget), modified: self.ver != self.saved,
             undo: self.undo.last().map(|s| s.label.clone()), redo: self.redo.last().map(|s| s.label.clone()),
-            encrypted: self.encrypted(), perms: unsafe { FPDF_GetDocPermissions(self.h) },
+            encrypted: self.encrypted(), perms: unsafe { FPDF_GetDocPermissions(self.h) } as u32,
             signatures: unsafe { FPDF_GetSignatureCount(self.h) }.max(0) as usize, version: v, bytes: self.data.len(),
         }
     }
@@ -268,7 +270,7 @@ impl Doc {
                     3 => {
                         let n = FPDFAction_GetURIPath(self.h, action, NULL, 0) as usize;
                         let mut b = vec![0u8; n];
-                        FPDFAction_GetURIPath(self.h, action, b.as_mut_ptr() as H, n as u32);
+                        FPDFAction_GetURIPath(self.h, action, b.as_mut_ptr() as H, n as UL);
                         b.pop();
                         return Some(Target::Uri(String::from_utf8_lossy(&b).into_owned()));
                     }
@@ -441,7 +443,7 @@ impl Doc {
         let Ok(t) = self.text_page(page) else { return out };
         unsafe {
             if t.is_null() { return out; }
-            let s = FPDFText_FindStart(t, q.as_ptr(), case as u32 | (word as u32) << 1, 0);
+            let s = FPDFText_FindStart(t, q.as_ptr(), case as UL | (word as UL) << 1, 0);
             while FPDFText_FindNext(s) != 0 && out.len() < 5000 {
                 out.push((FPDFText_GetSchResultIndex(s) as usize, FPDFText_GetSchCount(s) as usize));
             }
@@ -471,7 +473,7 @@ fn new_form_info() -> Box<FormInfo> {
 }
 pub fn save_handle(h: H, flags: u32) -> Res<Vec<u8>> {
     let mut w = FileWrite { version: 1, write: cb_write, out: Vec::new() };
-    if unsafe { FPDF_SaveAsCopy(h, &mut w, flags) } == 0 { return Err("The PDF engine couldn't write this document.".into()); }
+    if unsafe { FPDF_SaveAsCopy(h, &mut w, flags as UL) } == 0 { return Err("The PDF engine couldn't write this document.".into()); }
     Ok(w.out)
 }
 pub fn write_safely(path: &std::path::Path, b: &[u8]) -> Res<()> {
@@ -529,9 +531,12 @@ impl Engine {
     pub fn doc(&mut self, id: u64) -> Res<&mut Doc> { self.docs.get_mut(&id).ok_or_else(|| "That document is closed.".into()) }
 }
 
+/// Where the PDF engine library lives next to (or inside) the app.
 pub fn dll_path() -> std::path::PathBuf {
+    if cfg!(target_os = "android") { return "libpdfium.so".into(); } // the system loader finds it in the APK
     let exe = std::env::current_exe().unwrap_or_default();
-    let here = exe.parent().map(|p| p.join("pdfium.dll")).unwrap_or_default();
+    let dir = exe.parent().map(Into::into).unwrap_or(std::path::PathBuf::new());
+    let here = if cfg!(target_os = "macos") { dir.join("../Frameworks/libpdfium.dylib") } else if cfg!(windows) { dir.join("pdfium.dll") } else { dir.join("libpdfium.so") };
     if here.exists() { here } else { std::env::var_os("QUIRE_PDFIUM").map(Into::into).unwrap_or(here) }
 }
 

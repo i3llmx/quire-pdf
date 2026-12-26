@@ -63,7 +63,7 @@ pub fn jpeg(i: &image::RgbImage, q: u8) -> Res<Vec<u8>> {
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut v, q).encode_image(i).map_err(|e| e.to_string())?;
     Ok(v)
 }
-unsafe extern "C" fn mem_read(p: *mut c_void, pos: u32, buf: *mut u8, n: u32) -> c_int {
+unsafe extern "C" fn mem_read(p: *mut c_void, pos: UL, buf: *mut u8, n: UL) -> c_int {
     unsafe {
         let v = &*(p as *const Vec<u8>);
         let (a, b) = (pos as usize, pos as usize + n as usize);
@@ -103,7 +103,7 @@ impl Doc {
         unsafe {
             let o = FPDFPageObj_NewImageObj(self.h);
             let ok = if let Some(j) = &pic.jpeg {
-                let mut fa = FileAccess { len: j.len() as u32, get: mem_read, param: j as *const Vec<u8> as *mut c_void };
+                let mut fa = FileAccess { len: j.len() as UL, get: mem_read, param: j as *const Vec<u8> as *mut c_void };
                 FPDFImageObj_LoadJpegFileInline(std::ptr::null_mut(), 0, o, &mut fa)
             } else {
                 let b = FPDFBitmap_CreateEx(pic.w as i32, pic.h as i32, 4, pic.bgra.as_ptr() as H, pic.w as i32 * 4);
@@ -295,7 +295,7 @@ impl Doc {
     pub fn move_pages(&mut self, pages: &[usize], dest: usize) -> Res<()> {
         self.close_pages();
         let v: Vec<c_int> = pages.iter().map(|p| *p as c_int).collect();
-        if unsafe { FPDF_MovePages(self.h, v.as_ptr(), v.len() as u32, dest as c_int) } == 0 { return Err("The pages couldn't be moved there.".into()); }
+        if unsafe { FPDF_MovePages(self.h, v.as_ptr(), v.len() as UL, dest as c_int) } == 0 { return Err("The pages couldn't be moved there.".into()); }
         Ok(())
     }
     pub fn insert_blank(&mut self, at: usize, size: (f32, f32)) -> Res<()> {
@@ -308,7 +308,7 @@ impl Doc {
     pub fn insert_from(&mut self, at: usize, src: &Doc, pages: &[usize]) -> Res<()> {
         self.close_pages();
         let v: Vec<c_int> = pages.iter().map(|p| *p as c_int).collect();
-        if unsafe { FPDF_ImportPagesByIndex(self.h, src.h, v.as_ptr(), v.len() as u32, at as i32) } == 0 { return Err("Those pages couldn't be copied in.".into()); }
+        if unsafe { FPDF_ImportPagesByIndex(self.h, src.h, v.as_ptr(), v.len() as UL, at as i32) } == 0 { return Err("Those pages couldn't be copied in.".into()); }
         Ok(())
     }
     pub fn duplicate(&mut self, pages: &[usize]) -> Res<()> {
@@ -320,7 +320,7 @@ impl Doc {
         self.close_pages();
         let h = unsafe { FPDF_CreateNewDocument() };
         let v: Vec<c_int> = pages.iter().map(|p| *p as c_int).collect();
-        if unsafe { FPDF_ImportPagesByIndex(h, self.h, v.as_ptr(), v.len() as u32, 0) } == 0 { unsafe { FPDF_CloseDocument(h) }; return Err("Those pages couldn't be extracted.".into()); }
+        if unsafe { FPDF_ImportPagesByIndex(h, self.h, v.as_ptr(), v.len() as UL, 0) } == 0 { unsafe { FPDF_CloseDocument(h) }; return Err("Those pages couldn't be extracted.".into()); }
         unsafe { FPDF_CopyViewerPreferences(h, self.h) };
         Doc::from_handle(h)
     }

@@ -243,7 +243,7 @@ fn body(app: &mut App, ui: &mut Ui, d: &mut Dlg) -> End {
         Dlg::Ocr { id, langs, lang, all } => {
             head(ui, "Recognize text");
             ui.label("Reads scanned pages so you can search, select and copy their text. The pages keep their look, and everything happens on this computer.");
-            if langs.is_empty() { ui.label("Windows has no text recognition installed. Add a language in Settings › Time & language."); }
+            if langs.is_empty() { ui.label("No text recognition is installed. On Windows, add a language in Settings › Time & language."); }
             else { ComboBox::from_label("Language").selected_text(langs[*lang].1.clone()).show_ui(ui, |ui| for (i, l) in langs.iter().enumerate() { ui.selectable_value(lang, i, &l.1); }); }
             ui.checkbox(all, "Include pages that already have text");
             let (ok, no) = buttons(ui, "Recognize", false, !langs.is_empty());
@@ -268,7 +268,7 @@ fn body(app: &mut App, ui: &mut Ui, d: &mut Dlg) -> End {
             if ok {
                 let (id, k) = (*id, *every);
                 let base = app.tab(id).map(|t| stem(&t.name)).unwrap_or_default();
-                app.side(|| rfd::FileDialog::new().set_title("Save the parts in").pick_folder(), move |app, f| if let Some(f) = f {
+                app.side(crate::files::folder("Save the parts in"), move |app, f| if let Some(f) = f {
                     app.job(move |e| { let d = e.doc(id)?; let n = d.count(); let mut c = 0; for a in (0..n).step_by(k) { let b = (a + k).min(n); let p = free_name(&f, &format!("{base} {}", if b - a == 1 { format!("p{}", a + 1) } else { format!("p{}-{b}", a + 1) }), "pdf"); d.extract(&(a..b).collect::<Vec<_>>())?.save(&p)?; c += 1; } Ok((c, f)) }, |app, r: Res<(usize, PathBuf)>| match r { Ok((c, f)) => app.toast_file(format!("Saved {c} files"), f), Err(e) => app.fail("Couldn't split", e) });
                 });
                 return End::Shut;
@@ -286,7 +286,7 @@ fn body(app: &mut App, ui: &mut Ui, d: &mut Dlg) -> End {
             if ok {
                 let (id, v, dpi, jpg) = (*id, pages.unwrap(), *dpi, *jpg);
                 let base = app.tab(id).map(|t| stem(&t.name)).unwrap_or_default();
-                app.side(|| rfd::FileDialog::new().set_title("Save images in").pick_folder(), move |app, f| if let Some(f) = f { images(app, id, v, 0, dpi, jpg, f, base) });
+                app.side(crate::files::folder("Save images in"), move |app, f| if let Some(f) = f { images(app, id, v, 0, dpi, jpg, f, base) });
                 return End::Shut;
             }
             if no { return End::Shut; }
@@ -341,7 +341,7 @@ fn body(app: &mut App, ui: &mut Ui, d: &mut Dlg) -> End {
         }
         Dlg::Keys => {
             head(ui, "Keyboard shortcuts");
-            Grid::new("keys").num_columns(4).spacing([14., 6.]).show(ui, |ui| for (i, (k, x)) in [("Ctrl+O", "Open"), ("Ctrl+S", "Save"), ("Ctrl+Shift+S", "Save as"), ("Ctrl+P", "Print"), ("Ctrl+F", "Search"), ("F3 / Shift+F3", "Next / previous match"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Ctrl+C", "Copy selected text"), ("Ctrl+G", "Go to page"), ("Alt+Left", "Back after a link"), ("Ctrl +/−, Ctrl+wheel", "Zoom"), ("Ctrl+0 / 1 / 2", "100% / width / page"), ("Delete", "Remove selection"), ("Ctrl+Enter", "Finish typing"), ("F11", "Full screen"), ("Ctrl+Tab / Ctrl+W", "Next tab / close")].iter().enumerate() { ui.label(theme::bold(*k, 13.)); ui.label(*x); if i % 2 == 1 { ui.end_row(); } });
+            Grid::new("keys").num_columns(4).spacing([14., 6.]).show(ui, |ui| for (i, (k, x)) in [("Ctrl+O", "Open"), ("Ctrl+S", "Save"), ("Ctrl+Shift+S", "Save as"), ("Ctrl+P", "Print"), ("Ctrl+F", "Search"), ("F3 / Shift+F3", "Next / previous match"), ("Ctrl+Z / Ctrl+Y", "Undo / redo"), ("Ctrl+C", "Copy selected text"), ("Ctrl+G", "Go to page"), ("Alt+Left", "Back after a link"), ("Ctrl +/−, Ctrl+wheel", "Zoom"), ("Ctrl+0 / 1 / 2", "100% / width / page"), ("Delete", "Remove selection"), ("Ctrl+Enter", "Finish typing"), ("F11", "Full screen"), ("Ctrl+Tab / Ctrl+W", "Next tab / close")].iter().enumerate() { ui.label(theme::bold(theme::keys(k), 13.)); ui.label(*x); if i % 2 == 1 { ui.end_row(); } });
             if ui.with_layout(Layout::right_to_left(Align::Min), |ui| theme::primary(ui, "Done")).inner.clicked() { return End::Shut; }
         }
         Dlg::About => {

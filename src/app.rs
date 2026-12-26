@@ -69,6 +69,8 @@ impl App {
             app.ctx.send_viewport_cmd(ViewportCommand::Focus);
             for f in files.into_iter().filter(|f| f != "--focus") { app.open(PathBuf::from(f)); }
         })));
+        let ctx = cc.egui_ctx.clone();
+        shell::on_quit(move || { ctx.send_viewport_cmd(ViewportCommand::Close); ctx.request_repaint(); });
         // Slow, optional start-up checks happen off the UI thread.
         let s = send(&cc.egui_ctx, &app.tx);
         std::thread::spawn(move || { let d = shell::is_default() || !shell::is_registered(); let r = find_recovery(); s(Box::new(move |app| { app.is_default = d; app.recover = r; })); });
@@ -96,7 +98,7 @@ impl App {
     pub fn edit_then(&self, id: u64, label: &'static str, page: Option<usize>, f: impl FnOnce(&mut Doc) -> Res<()> + Send + 'static, then: impl FnOnce(&mut App) + Send + 'static) {
         self.job(move |e| {
             let d = e.doc(id)?;
-            let perms = unsafe { crate::ffi::FPDF_GetDocPermissions(d.h) };
+            let perms = unsafe { crate::ffi::FPDF_GetDocPermissions(d.h) } as u32;
             let need = PERM_MODIFY | match label { "Fill in form" => PERM_FORM | PERM_ANNOT, l if l.contains("omment") || l.contains("ote") || ["Highlight", "Underline", "Strikethrough", "Squiggly", "Drawing", "Erase", "Rectangle", "Oval", "Line", "Text box", "Edit text box", "Stamp", "Signature"].contains(&l) => PERM_ANNOT, l if l.contains("page") => PERM_ASSEMBLE, _ => 0 };
             if d.encrypted() && perms & need == 0 { return Err("The author has restricted changes to this document. Reopen it with the owner password to edit it.".into()); }
             d.edit(label, f)?;
@@ -219,11 +221,11 @@ impl App {
     }
     /// File chooser on its own thread, so the window keeps painting.
     pub fn pick(&self, title: &str, filters: &'static [(&'static str, &'static [&'static str])], many: bool, then: impl FnOnce(&mut App, Vec<PathBuf>) + Send + 'static) {
-        let title = title.to_string();
-        self.side(move || { let mut d = rfd::FileDialog::new().set_title(title); for (n, e) in filters { d = d.add_filter(*n, e); } if many { d.pick_files().unwrap_or_default() } else { d.pick_file().into_iter().collect() } }, then);
+        self.side(crate::files::open(title.to_string(), filters, many), then);
     }
     pub fn pick_save(&self, name: String, ext: &'static str, dir: Option<PathBuf>, then: impl FnOnce(&mut App, PathBuf) + Send + 'static) {
-        self.side(move || { let mut d = rfd::FileDialog::new().set_file_name(name).add_filter(ext.to_uppercase(), &[ext]); if let Some(p) = dir { d = d.set_directory(p); } d.save_file().map(|p| if p.extension().is_none() { p.with_extension(ext) } else { p }) }, move |app, p| if let Some(p) = p { then(app, p) });
+        let ask = crate::files::save(name, ext, dir);
+        self.side(move || ask().map(|p| if p.extension().is_none() { p.with_extension(ext) } else { p }), move |app, p| if let Some(p) = p { then(app, p) });
     }
     pub fn save(&mut self, id: u64, as_new: bool, close: bool) {
         let Some(t) = self.tab(id) else { return };
@@ -327,6 +329,17 @@ impl App {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    pub fn print(&mut self, t: &Tab, _: isize) {
+        if !t.info.can(PERM_PRINT) { return self.toast("The author doesn't allow this document to be printed.".into()); }
+        let (id, name) = (t.id, t.name.clone());
+        let tx = self.tx.clone();
+        self.job(move |e| e.doc(id).and_then(|d| d.bytes_unprotected()), move |app, r| match r {
+            Ok(b) => crate::print::show(b, name, move |e| { let _ = tx.send(Box::new(move |app| app.fail("Couldn't print", e))); }),
+            Err(e) => app.fail("Couldn't print", e),
+        });
+    }
+    #[cfg(windows)]
     pub fn print(&mut self, t: &Tab, owner: isize) {
         if !t.info.can(PERM_PRINT) { return self.toast("The author doesn't allow this document to be printed.".into()); }
         let (id, n, cur, name) = (t.id, t.n(), t.page, t.name.clone());
@@ -336,6 +349,7 @@ impl App {
             Ok(Some(p)) => match p.begin(&name) { Ok(_) => { app.toast(format!("Printing {} page{}…", p.pages.len(), if p.pages.len() == 1 { "" } else { "s" })); app.print_page(id, p, 0) } Err(e) => { p.finish(false); app.fail("Couldn't print", e) } },
         });
     }
+    #[cfg(windows)]
     /// One page per job, so scrolling stays smooth during a long print.
     fn print_page(&mut self, id: u64, p: crate::print::Printer, k: usize) {
         let Some(&page) = p.pages.get(k) else { p.finish(true); return self.toast("Sent to the printer.".into()); };
@@ -426,7 +440,7 @@ impl App {
         ui.set_min_width(230.);
         let id = self.tabs.get(self.cur).map(|t| t.id);
         let on = id.is_some();
-        let item = |ui: &mut Ui, on: bool, s: &str, k: &str| ui.add_enabled(on, Button::new(s).shortcut_text(k).frame_when_inactive(false)).clicked();
+        let item = |ui: &mut Ui, on: bool, s: &str, k: &str| ui.add_enabled(on, Button::new(s).shortcut_text(theme::keys(k).into_owned()).frame_when_inactive(false)).clicked();
         if item(ui, true, "Open…", "Ctrl+O") { self.open_dialog(); }
         if item(ui, true, "New blank PDF", "") { self.build("Untitled.pdf".into(), |_| Doc::blank((595., 842.))); }
         if item(ui, true, "Combine files…", "") { self.combine(); }
@@ -442,6 +456,11 @@ impl App {
         if item(ui, true, "About Quire", "") { self.dlg = Some(Dlg::About); }
     }
     pub fn make_default(&mut self) {
+        #[cfg(target_os = "macos")]
+        return if !shell::is_registered() { self.fail("Move Quire to Applications first", "Drag Quire PDF into your Applications folder, open it from there, then try again.".into()) }
+            else if shell::make_default() { self.is_default = true; self.toast("Done. PDFs now open in Quire.".into()) }
+            else { self.fail("macOS didn't allow the change", "In Finder, click a PDF, choose File › Get Info, pick Quire PDF under “Open with”, then click Change All.".into()) };
+        #[cfg(windows)]
         if shell::is_registered() { shell::open_default_settings(); self.dlg = Some(Dlg::Error("Make Quire your default".into(), "Windows Settings has opened on Quire's page. Click “Set default” at the top, or click .pdf and choose Quire PDF.\n\nWindows only lets you make this choice yourself, so no app can do it for you.".into())); }
         else { self.fail("Install Quire first", "Run the Quire installer once so Windows knows the app, then come back here.".into()); }
     }
@@ -765,6 +784,7 @@ impl eframe::App for App {
         if ctx.input(|i| i.viewport().close_requested()) {
             if let Some(t) = self.tabs.iter().find(|t| t.info.modified) { let (id, n) = (t.id, t.name.clone()); ctx.send_viewport_cmd(ViewportCommand::CancelClose); self.quit = true; self.dlg = Some(Dlg::Close { id, name: n }); }
         }
+        shell::set_unsaved(self.tabs.iter().any(|t| t.info.modified));
         self.shortcuts(&ctx, frame);
         self.backup();
         let title = self.tabs.get(self.cur).map(|t| format!("{} - {}", t.title(), shell::APP)).unwrap_or(shell::APP.into());
@@ -836,6 +856,9 @@ pub fn compact(v: &[usize]) -> String {
     for &p in v { match out.last_mut() { Some(l) if l.1 + 1 == p => l.1 = p, _ => out.push((p, p)) } }
     out.iter().map(|(a, b)| if a == b { format!("{}", a + 1) } else { format!("{}-{}", a + 1, b + 1) }).collect::<Vec<_>>().join(", ")
 }
+#[cfg(not(windows))]
+fn hwnd(_: &eframe::Frame) -> isize { 0 }
+#[cfg(windows)]
 fn hwnd(f: &eframe::Frame) -> isize {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match f.window_handle().map(|h| h.as_raw()) { Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(), _ => 0 }
