@@ -389,6 +389,7 @@ class DocActivity : AppCompatActivity(), PageView.Host {
             override fun onWrite(p: Array<out PageRange>?, out: ParcelFileDescriptor, c: CancellationSignal?, cb: WriteResultCallback) { Engine.run({ ParcelFileDescriptor.AutoCloseOutputStream(out).use { it.write(d.export("plain")) } }) { r -> if (r.isSuccess) cb.onWriteFinished(arrayOf(PageRange.ALL_PAGES)) else cb.onWriteFailed(r.exceptionOrNull()?.message) } }
         }, null)
     }
+    private fun licences() = Engine.run({ val f = File(File(cacheDir, "shared").apply { mkdirs() }, "licences.txt"); assets.open("notices.txt").use { i -> f.outputStream().use { i.copyTo(it) } }; FileProvider.getUriForFile(this, "io.github.i3llmx.quire.files", f) }) { r -> r.onSuccess { u -> runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(u, "text/plain").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { toast("No app here can show text files.") } } }
     private fun askPage() { val n = info?.pages ?: return; askText("Go to page", "1 to $n", ok = "Go", check = { if (it.trim().toIntOrNull() in 1..n) null else "Enter a number from 1 to $n" }) { view.goTo(it.trim().toInt() - 1) } }
     private fun bookmarks() {
         val m = info?.json?.getJSONArray("marks") ?: return
@@ -407,7 +408,7 @@ class DocActivity : AppCompatActivity(), PageView.Host {
             "Add page numbers" to { change("numbers", args()) }, "Add watermark" to { askText("Watermark", "Text", "CONFIDENTIAL", "Add") { change("watermark", args("text" to it)) } },
             "Flatten" to { confirm("Flatten this document?", "Comments and form fields become part of the page and can no longer be edited.", "Flatten") { change("flatten", args()) } },
             "Save a smaller copy" to { saveCopy("small", "$stem small.pdf", "application/pdf") }, "Export to Word" to { saveCopy("docx", ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document") }, "Export as text" to { saveCopy("txt", ".txt", "text/plain") },
-            "About Quire" to { MaterialAlertDialogBuilder(this).setTitle("Quire PDF ${packageManager.getPackageInfo(packageName, 0).versionName}").setMessage("Free and open source under the MIT licence. No account, no ads, no tracking. Quire has no internet permission, so your documents can't leave this device unless you share them.\n\ngithub.com/i3llmx/quire-pdf").setPositiveButton("OK", null).show(); Unit })
+            "About Quire" to { MaterialAlertDialogBuilder(this).setTitle("Quire PDF ${packageManager.getPackageInfo(packageName, 0).versionName}").setMessage("Free and open source under the MIT licence. No account, no ads, no tracking. Quire has no internet permission, so your documents can't leave this device unless you share them.\n\ngithub.com/i3llmx/quire-pdf").setPositiveButton("OK", null).setNeutralButton("Licences") { _, _ -> licences() }.show(); Unit })
         PopupMenu(this, anchor).apply { all.forEachIndexed { n, a -> menu.add(0, n, n, a.first) }; setOnMenuItemClickListener { all[it.itemId].second(); true }; show() }
     }
 }

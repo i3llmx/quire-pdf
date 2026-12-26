@@ -18,4 +18,5 @@ for abi in "${abis[@]}"; do
   cargo ndk -t $abi -P 26 -o $out build --release -p quire-mobile --locked
   curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8230/pdfium-android-$pdf.tgz" | tar -xz -C $out/$abi --strip-components=1 lib/libpdfium.so
 done
+cp THIRD-PARTY-NOTICES.txt android/app/src/main/assets/notices.txt # shown from About
 ls -la $out/*
