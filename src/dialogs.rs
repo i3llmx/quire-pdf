@@ -68,7 +68,7 @@ pub fn show(app: &mut App, ctx: &Context) {
     let id = Id::unique("modal").with(std::mem::discriminant(&d));
     let m = Modal::new(id).frame(Frame::popup(&ctx.global_style()).inner_margin(22)).show(ctx, |ui| { ui.set_width(wide); ui.spacing_mut().item_spacing.y = 8.; body(app, ui, &mut d) });
     let must = matches!(d, Dlg::Close { .. });
-    if m.inner == End::Shut || (m.should_close() && !must) || (must && ctx.input(|i| i.key_pressed(Key::Escape))) {
+    if m.inner == End::Shut || m.should_close() { // Esc or a click outside means Cancel
         if must && m.inner != End::Shut { app.quit = false; }
         ctx.memory_mut(|m| m.data.remove_by_type::<bool>());
         if let Dlg::Password { .. } = d { if m.inner != End::Shut { app.opening = app.opening.saturating_sub(1); } }
