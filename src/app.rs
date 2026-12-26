@@ -371,7 +371,7 @@ impl App {
         let mut t = self.tabs.remove(i);
         if hit(cs, Key::S) { view::commit(self, &mut t); let _ = self.tx.send(Box::new(move |a| a.save(id, true, false))); }
         if hit(c, Key::S) { view::commit(self, &mut t); let _ = self.tx.send(Box::new(move |a| a.save(id, false, false))); }
-        if hit(c, Key::P) { let h = hwnd(frame); self.print(&t, h); }
+        if hit(c, Key::P) { let h = hwnd(frame); view::commit(self, &mut t); self.print(&t, h); }
         if hit(c, Key::F) { self.set.side = Some(3); self.focus_search = true; }
         if hit(c, Key::G) { self.dlg = Some(Dlg::Goto(String::new())); }
         if hit(c, Key::W) { let _ = self.tx.send(Box::new(move |a| a.ask_close(id))); }
@@ -487,7 +487,7 @@ impl App {
                 let id = t.id;
                 if tool(ui, if self.set.dark { icons::SUN } else { icons::MOON }, "", false, true, if self.set.dark { "Light app theme" } else { "Dark app theme" }).clicked() { self.set.dark = !self.set.dark; }
                 if tool(ui, icons::SEARCH, "", self.set.side == Some(3), true, "Search (Ctrl+F)").clicked() { self.set.side = Some(3); self.focus_search = true; }
-                if tool(ui, icons::PRINTER, "", false, true, "Print (Ctrl+P)").clicked() { let h = hwnd(frame); self.print(t, h); }
+                if tool(ui, icons::PRINTER, "", false, true, "Print (Ctrl+P)").clicked() { let h = hwnd(frame); view::commit(self, t); self.print(t, h); }
                 if tool(ui, icons::SAVE, "", false, t.info.modified || t.path.is_none(), "Save (Ctrl+S)").clicked() { view::commit(self, t); let _ = self.tx.send(Box::new(move |a| a.save(id, false, false))); }
                 theme::vline(ui);
                 let tip = |w: &str, s: &Option<String>, k: &str| s.as_ref().map(|s| format!("{w} {} ({k})", s.to_lowercase())).unwrap_or(format!("{w} ({k})"));
@@ -781,10 +781,17 @@ impl eframe::App for App {
         while let Ok(f) = self.rx.try_recv() { f(self); }
         if self.dark != Some(self.set.dark) { self.dark = Some(self.set.dark); theme::apply(&ctx, self.set.dark); }
         for f in ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect::<Vec<_>>()) { self.open(f); }
-        if ctx.input(|i| i.viewport().close_requested()) {
+        if ctx.input(|i| i.viewport().close_requested()) && self.tabs.iter().any(|t| t.editing.is_some()) {
+            // Finish what's being typed, let the engine take it in, then ask to close again.
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            let mut all = std::mem::take(&mut self.tabs);
+            for t in &mut all { view::commit(self, t); }
+            self.tabs = all;
+            self.job(|_| (), |app, _| app.ctx.send_viewport_cmd(ViewportCommand::Close));
+        } else if ctx.input(|i| i.viewport().close_requested()) {
             if let Some(t) = self.tabs.iter().find(|t| t.info.modified) { let (id, n) = (t.id, t.name.clone()); ctx.send_viewport_cmd(ViewportCommand::CancelClose); self.quit = true; self.dlg = Some(Dlg::Close { id, name: n }); }
         }
-        shell::set_unsaved(self.tabs.iter().any(|t| t.info.modified));
+        shell::set_unsaved(self.tabs.iter().any(|t| t.info.modified || t.editing.is_some()));
         self.shortcuts(&ctx, frame);
         self.backup();
         let title = self.tabs.get(self.cur).map(|t| format!("{} - {}", t.title(), shell::APP)).unwrap_or(shell::APP.into());

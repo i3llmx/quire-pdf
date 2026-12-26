@@ -19,11 +19,11 @@ open -a "$dbg" shots/first.pdf; sleep 5
 play() { printf '%s' "$2" > s.tmp; mv s.tmp script.txt; shot "$1" "${3:-5}"; }
 play 3-selected "drag 420 260 700 262"
 play 4-editing "click 167 57; wait 20; dbl 400 260; wait 20; key End; type  Edited on a Mac."
-play 5-edited "key Ctrl+Enter; wait 40"
-play 6-print "key Ctrl+P" 8
-osascript -e 'tell application "System Events" to key code 53'; sleep 2
-osascript -e 'tell application id "io.github.i3llmx.quire" to quit'; shot 7-quit-asks 4
+# Quit in the middle of typing: the text must be kept and the app must ask.
+osascript -e 'tell application id "io.github.i3llmx.quire" to quit'; shot 5-quit-asks 5
 running || { echo "QUIT WITHOUT ASKING"; bad=1; }
+play 6-cancelled "key Escape; wait 20"
+play 7-print "key Ctrl+P" 8
 pkill -f "Quire PDF.app"; sleep 1
 cat ~/Library/Logs/DiagnosticReports/quire* 2>/dev/null | head -60 > shots/crash.txt; [ -s shots/crash.txt ] && bad=1
 exit $bad
