@@ -16,7 +16,13 @@ mkdir -p dbg; cp -R "$app" "dbg/Quire PDF.app"; dbg="$PWD/dbg/Quire PDF.app"; cp
 export QUIRE_SCRIPT=$PWD/script.txt QUIRE_DATA=$PWD/dbg/data
 "$dbg/Contents/MacOS/quire" > shots/debug.txt 2>&1 & sleep 5
 open -a "$dbg" shots/first.pdf; sleep 5
-play() { printf '%s' "$2" > s.tmp; mv s.tmp script.txt; shot "$1" "${3:-5}"; }
+# Replay input, and don't go on until the app says it has handled all of it (a busy machine can be slow).
+play() {
+  rm -f mark.ready; printf '%s; wait 15; shot %s/mark' "$2" "$PWD" > s.tmp; mv s.tmp script.txt
+  for _ in $(seq 1 240); do [ -f mark.ready ] && break; sleep 0.5; done
+  [ -f mark.ready ] || { echo "INPUT NOT HANDLED: $1"; bad=1; }
+  shot "$1" "${3:-1}"
+}
 play 3-selected "drag 420 260 700 262"
 play 4-editing "click 167 57; wait 20; dbl 400 260; wait 20; key End; type  Edited on a Mac."
 # Quit in the middle of typing: the text must be kept and the app must ask.
