@@ -11,13 +11,8 @@ jobs:
       - run: bash packaging/mac.sh
       - name: Test
         run: QUIRE_PDFIUM="$PWD/vendor/pdfium-mac/lib/libpdfium.dylib" cargo test --workspace --locked
-      - name: Open a PDF the way Finder does
-        run: |
-          mkdir shots; app="dist/mac/Quire PDF.app"
-          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
-          cp tests/fixtures/sample.pdf shots/sample.pdf
-          open -a "$PWD/$app" shots/sample.pdf; sleep 8; screencapture -x shots/open.png
-          pgrep -fl MacOS/quire; ls ~/Library/Logs/DiagnosticReports | grep -i quire && cat ~/Library/Logs/DiagnosticReports/quire* | head -80 && exit 1 || true
+      - name: Use the app
+        run: bash packaging/mac-smoke.sh
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: mac, path: "dist/QuirePDF.dmg\nshots" }

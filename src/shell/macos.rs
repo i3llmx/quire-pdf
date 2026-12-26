@@ -1,9 +1,10 @@
 //! macOS: files arrive as Apple events rather than arguments, and ⌘Q must not lose unsaved work.
+use objc2::ffi::class_addMethod;
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSApplicationTerminateReply};
-use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString, NSURL};
+use objc2::runtime::{AnyObject, Imp, Sel};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{NSApplication, NSApplicationWillFinishLaunchingNotification};
+use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSObject, NSString, NSURL};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -15,34 +16,46 @@ static ON_FILES: Mutex<Option<OnFiles>> = Mutex::new(None);
 static ON_QUIT: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
 static UNSAVED: AtomicBool = AtomicBool::new(false);
 
+unsafe extern "C-unwind" fn open_urls(_: *mut AnyObject, _: Sel, _: *mut AnyObject, urls: *mut NSArray<NSURL>) {
+    let Some(urls) = (unsafe { urls.as_ref() }) else { return };
+    let v: Vec<String> = urls.iter().filter_map(|u| u.path()).map(|p| p.to_string()).collect();
+    match &*ON_FILES.lock().unwrap() { Some(f) => f(v), None => WAITING.lock().unwrap().extend(v) }
+}
+/// NSTerminateCancel (0) or NSTerminateNow (1).
+unsafe extern "C-unwind" fn should_terminate(_: *mut AnyObject, _: Sel, _: *mut AnyObject) -> usize {
+    // Hand over to the window, which asks about unsaved documents and then quits by itself.
+    if let (true, Some(f)) = (UNSAVED.load(Ordering::Relaxed), &*ON_QUIT.lock().unwrap()) { f(); return 0; }
+    1
+}
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "QuireAppDelegate"]
-    struct Delegate;
-    unsafe impl NSObjectProtocol for Delegate {}
-    unsafe impl NSApplicationDelegate for Delegate {
-        #[unsafe(method(application:openURLs:))]
-        fn open_urls(&self, _: &NSApplication, urls: &NSArray<NSURL>) {
-            let v: Vec<String> = urls.iter().filter_map(|u| u.path()).map(|p| p.to_string()).collect();
-            match &*ON_FILES.lock().unwrap() { Some(f) => f(v), None => WAITING.lock().unwrap().extend(v) }
+    #[name = "QuireLaunchObserver"]
+    struct Observer;
+    impl Observer {
+        /// The window library owns the application delegate, so teach that delegate the two things it doesn't
+        /// know. This is the last moment before macOS delivers the files the app was opened with.
+        #[unsafe(method(willFinishLaunching:))]
+        fn will_finish(&self, _: &NSNotification) {
+            let app = NSApplication::sharedApplication(self.mtm());
+            let Some(d) = app.delegate() else { return };
+            let cls = AsRef::<AnyObject>::as_ref(&*d).class() as *const _ as *mut _;
+            unsafe {
+                class_addMethod(cls, sel!(application:openURLs:), std::mem::transmute::<unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut NSArray<NSURL>), Imp>(open_urls), c"v@:@@".as_ptr());
+                class_addMethod(cls, sel!(applicationShouldTerminate:), std::mem::transmute::<unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize, Imp>(should_terminate), c"Q@:@".as_ptr());
+            }
+            // AppKit remembers what a delegate can do from when it was set, so set it again.
+            app.setDelegate(None);
+            app.setDelegate(Some(&*d));
         }
-        #[unsafe(method(applicationShouldTerminate:))]
-        fn should_terminate(&self, _: &NSApplication) -> NSApplicationTerminateReply {
-            // Hand over to the window, which asks about unsaved documents and then quits by itself.
-            if let (true, Some(f)) = (UNSAVED.load(Ordering::Relaxed), &*ON_QUIT.lock().unwrap()) { f(); return NSApplicationTerminateReply::TerminateCancel; }
-            NSApplicationTerminateReply::TerminateNow
-        }
-        #[unsafe(method(applicationSupportsSecureRestorableState:))]
-        fn secure_state(&self, _: &NSApplication) -> bool { true }
     }
 );
 /// Must run on the main thread before the event loop starts, or files opened from Finder are missed.
 pub fn prepare() {
     let Some(mtm) = MainThreadMarker::new() else { return };
-    let d: Retained<Delegate> = unsafe { msg_send![Delegate::alloc(mtm), init] };
-    NSApplication::sharedApplication(mtm).setDelegate(Some(ProtocolObject::from_ref(&*d)));
-    std::mem::forget(d); // the application only keeps a weak reference
+    let o: Retained<Observer> = unsafe { msg_send![Observer::alloc(mtm), init] };
+    unsafe { NSNotificationCenter::defaultCenter().addObserver_selector_name_object(&o, sel!(willFinishLaunching:), Some(NSApplicationWillFinishLaunchingNotification), None) };
+    std::mem::forget(o); // needed for as long as the app runs
 }
 pub fn set_unsaved(v: bool) { UNSAVED.store(v, Ordering::Relaxed); }
 pub fn on_quit(f: impl Fn() + Send + 'static) { *ON_QUIT.lock().unwrap() = Some(Box::new(f)); }

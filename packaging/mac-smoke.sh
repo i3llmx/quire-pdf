@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Runs the packaged Mac app the way a person would and keeps pictures of each step in shots/.
+set -uxo pipefail
+cd "$(dirname "$0")/.."; mkdir -p shots; app="$PWD/dist/mac/Quire PDF.app"; bad=0
+shot() { sleep "${2:-3}"; screencapture -x "shots/$1.png"; }
+running() { pgrep -f "Quire PDF.app/Contents/MacOS/quire" >/dev/null; }
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+# Finder: launch with a file, then hand the running app a second one, then quit.
+cp tests/fixtures/sample.pdf shots/first.pdf; cp tests/fixtures/form.pdf shots/second.pdf
+open -a "$app" shots/first.pdf; shot 1-opened 8
+open -a "$app" shots/second.pdf; shot 2-second 5
+osascript -e 'tell application "Quire PDF" to quit'; sleep 3; running && { echo "DID NOT QUIT"; bad=1; pkill -f "Quire PDF.app"; }
+# The same app with the debug build inside, which can replay input.
+cargo build --locked; t=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+mkdir -p dbg; cp -R "$app" "dbg/Quire PDF.app"; dbg="$PWD/dbg/Quire PDF.app"; cp $t/debug/quire "$dbg/Contents/MacOS/quire"; codesign --force --sign - "$dbg"
+export QUIRE_SCRIPT=$PWD/script.txt QUIRE_DATA=$PWD/dbg/data
+"$dbg/Contents/MacOS/quire" > shots/debug.txt 2>&1 & sleep 5
+open -a "$dbg" shots/first.pdf; sleep 5
+play() { printf '%s' "$2" > s.tmp; mv s.tmp script.txt; shot "$1" "${3:-5}"; }
+play 3-selected "drag 420 260 700 262"
+play 4-editing "click 167 57; wait 20; dbl 400 260; wait 20; key End; type  Edited on a Mac."
+play 5-edited "key Ctrl+Enter; wait 40"
+play 6-print "key Ctrl+P" 8
+osascript -e 'tell application "System Events" to key code 53'; sleep 2
+osascript -e 'tell application id "io.github.i3llmx.quire" to quit'; shot 7-quit-asks 4
+running || { echo "QUIT WITHOUT ASKING"; bad=1; }
+pkill -f "Quire PDF.app"; sleep 1
+cat ~/Library/Logs/DiagnosticReports/quire* 2>/dev/null | head -60 > shots/crash.txt; [ -s shots/crash.txt ] && bad=1
+exit $bad
